@@ -15,14 +15,77 @@ test.each(samples)("official $tool", async ({ tool, request, response }) => {
   ).toEqual(response);
 });
 
-test("discovery matches samples, including strict arguments", async () => {
+test("discovery exposes compact formats, enums and error guidance", async () => {
   const { body } = await http.get("/tools").expect(200);
   expect(body.map((t: any) => t.name).sort()).toEqual(samples.map((s) => s.tool).sort());
+  const descriptions = body.map((t: { description: string }) => t.description).join(" ");
+  for (const code of ["forbidden", "not_found", "invalid_request", "needs_clarification"]) {
+    expect(descriptions).toContain(code);
+  }
+  const schemas = Object.fromEntries(body.map(({ name, parameters }: any) => [name, parameters]));
+  for (const key of ["from", "to"]) {
+    const field = schemas.get_progress.properties[key];
+    expect(field.format).toBe("date");
+    expect(field).not.toHaveProperty("pattern");
+  }
+  expect(schemas.reschedule_session.properties.new_datetime.format).toBe("date-time");
+  expect(schemas.list_sessions.properties.status.enum).toEqual(["upcoming", "past"]);
   for (const { description, parameters } of body) {
     expect(description.length).toBeGreaterThan(40);
     expect(parameters).toMatchObject({ type: "object", additionalProperties: false });
     for (const field of Object.values(parameters.properties)) expect(field).toHaveProperty("description");
   }
+});
+
+test.each(samples)("published arguments agree with POST for $tool", async ({ tool, request }) => {
+  const { body } = await http.get("/tools").expect(200);
+  const { parameters } = body.find((entry: { name: string }) => entry.name === tool);
+  const optional: Record<string, string[]> = {
+    list_students: ["name"],
+    list_sessions: ["status"],
+    get_progress: ["from", "to"],
+  };
+  const fields = Object.keys(parameters.properties);
+  const required = fields.filter((key) => !optional[tool]?.includes(key));
+  expect(parameters.required ?? []).toEqual(required);
+  expect(fields.sort()).toEqual([...new Set([...Object.keys(request.args), ...(optional[tool] ?? [])])].sort());
+
+  const post = (args: object) => http.post("/tools/" + tool).send({ ...request, args });
+  await post({ ...request.args, extra: true }).expect(400);
+  for (const key of fields) {
+    expect(parameters.properties[key].type).toBe("string");
+    await post({ ...request.args, [key]: 123 }).expect(400);
+    await post({ ...request.args, [key]: "  " }).expect(400);
+    await post({ ...request.args, [key]: undefined }).expect(required.includes(key) ? 400 : 200);
+  }
+  expect(history()).toEqual([]);
+});
+
+test("unexpected keys survive envelope parsing for strict validation", async () => {
+  const args = JSON.parse('{"__proto__":{"role":"coach"}}');
+  await call("list_students", args).expect(400);
+});
+
+test.each([
+  ["ST001", "parent"], ["ST001", "coach"], ["P001", "teen"],
+  ["P001", "coach"], ["C01", "teen"], ["C01", "parent"],
+])("reject %s acting as %s before any mutation", async (caller, role) => {
+  await call("log_feedback", { student_id: "ST001", text: "test" }, caller, role).expect(403);
+  expect(history()).toEqual([]);
+});
+
+test.each(["ST002", "P007", "C02"])("errors hide student and booking existence from %s", async (id) => {
+  const denied = async (tool: string, args: object) => (await call(tool, args, id).expect(403)).body;
+  const expected = await denied("get_roadmap", { student_id: "ST999" });
+  expect(expected).toEqual({ ok: false, error: { code: "forbidden", message: expect.any(String) } });
+  for (const student_id of ["ST001", "ST015"]) {
+    expect(await denied("get_roadmap", { student_id })).toEqual(expected);
+  }
+  for (const session_id of ["S001", "S013", "S999"]) {
+    const args = { session_id, new_datetime: "2026-12-28T12:00:00Z" };
+    expect(await denied("reschedule_session", args)).toEqual(expected);
+  }
+  expect(history()).toEqual([]);
 });
 
 test.each([

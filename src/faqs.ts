@@ -20,7 +20,7 @@ const topics: Record<string, RegExp> = {
   missed: /\b(miss|missed|misses|skip|no show)\b.*\bsessions?\b|\bsession missed\b/,
   contact: /\b(contact|reach|message|talk to)\b.*\bcoach\b|\bcoach (contact|reply)\b/,
   report: /\b(progress reports?|parent reports?|monthly reports?)\b/,
-  download: /\b(download|install|app link)\b/,
+  download: /\b(download|install)\b.*\bapp\b|\bapp (download|installation|link)\b/,
   workshop: /\bworkshops?\b/,
   mentor:
     /\b(change|switch|replace|different|new)\b.*\bmentors?\b(?! (session|appointment|time|slot))|\bmentor (change|switch)\b/,
@@ -54,7 +54,9 @@ export function search(db: Store, query: string, coach: boolean) {
   }
   const q = normalize(query);
   const exact = latest.get(q);
-  const intent = matches(q.replace(/\bmentor sessions?\b/g, "session"));
+  // "How long before a session can I reschedule?" asks about notice, not duration.
+  const wording = q.replace(/\bmentor sessions?\b/g, "session").replace(/\bhow long before\b/g, "before");
+  const intent = matches(wording);
   if (!coach && (intent.includes("retention") || intent.includes("escalation"))) {
     throw new ToolError("not_found", "No accessible FAQ answers that question.");
   }

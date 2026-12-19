@@ -36,6 +36,10 @@ test.each([
   "2026-12-20T18:00Z",
   "2027-02-30T18:00Z",
   "2026-12-21T21:59:59+05:30",
+  "2026-12-21T16:29:59.999Z",
+  "2026-12-28T12:00:00.0001Z",
+  "2026-12-28T12:00:00+05:60",
+  "2026-12-29T23:15:00.001+05:30",
   "2026-12-30T00:00+05:30",
   "2026-12-29T18:00Z",
   "2027-01-03T23:59+05:30",
@@ -67,6 +71,57 @@ test.each([
 });
 test("cancelled session does not reserve a mentor", async () => {
   await move("2026-12-23T18:00+05:30", "S005", "P014").expect(200);
+});
+
+test("moves release old slots, reserve new ones and leave no trace of failures", async () => {
+  await move().expect(200);
+  const before = history();
+  // S002 shares the mentor. This UTC start overlaps S001 by one millisecond.
+  await move("2026-12-28T07:14:59.999Z", "S002", "P004").expect(400);
+  expect(history()).toEqual(before);
+  await move(original, "S002", "P004").expect(200);
+  expect(history().map((e) => [e.session_id, e.new_datetime])).toEqual([
+    ["S001", destination],
+    ["S002", original],
+  ]);
+  expect(await current()).toBe(destination);
+});
+
+test("only one concurrent request can claim the last monthly move", async () => {
+  await move().expect(200);
+  await move("2026-12-28T13:00Z").expect(200);
+  const replies = await Promise.all([
+    move("2026-12-28T14:00Z", "S001", "P001"),
+    move("2026-12-28T15:00Z", "S001", "C01"),
+  ]);
+  expect(replies.map((r) => r.status).sort()).toEqual([200, 400]);
+  const winner = replies.find((r) => r.status === 200)!.body.data.session.start;
+  expect(await current()).toBe(winner);
+  expect(history()).toHaveLength(3);
+  expect(history()[2].new_datetime).toBe(winner);
+});
+
+test("reset restores bookings and restarts both receipt sequences even after replay", async () => {
+  const student_id = "ST001";
+  const feedback = { student_id, text: "Helpful" };
+  const task = { student_id, reason: "schedule", summary: "Please review" };
+  const firstTask = await read("escalate_to_coach", task);
+  const firstFeedback = await read("log_feedback", feedback);
+  await move().expect(200);
+  const replay = request(createApp(log));
+  expect(await current(replay)).toBe(destination);
+  await replay.post("/reset").expect(200, { ok: true, data: {} });
+  expect(history()).toEqual([]);
+  const fresh = request(createApp(log));
+  expect(await current(fresh)).toBe(original);
+  for (const [tool, args, data] of [
+    ["log_feedback", feedback, firstFeedback],
+    ["escalate_to_coach", task, firstTask],
+  ]) {
+    await fresh.post("/tools/" + tool).send({ caller_id: student_id, role: "teen", args })
+      .expect(200, { ok: true, data });
+  }
+  expect(history().map((e) => e.action_id)).toEqual(["A-1", "A-2"]);
 });
 
 test("one student quota spans callers, sessions, destinations and restart", async () => {

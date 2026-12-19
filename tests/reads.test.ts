@@ -1,6 +1,28 @@
 import { test, expect } from "vitest";
 import { call, read, history } from "./http.js";
 import faqs from "../data/faqs.json" with { type: "json" };
+import students from "../data/students.json" with { type: "json" };
+import bookings from "../data/sessions.json" with { type: "json" };
+
+test.each(students)("only family fields for every session of $student_id", async (student) => {
+  const { student_id, coach_id, parent_ids } = student;
+  const originals = bookings.filter((s) => s.student_id === student_id);
+  const ids = new Set(originals.map((s) => s.session_id));
+  for (const caller of [student_id, coach_id, ...parent_ids]) {
+    const { sessions } = await read("list_sessions", { student_id }, caller);
+    expect(sessions).toHaveLength(ids.size);
+    expect(new Set(sessions.map((s: { session_id: string }) => s.session_id))).toEqual(ids);
+    for (const session of sessions) {
+      const source = originals.find((s) => s.session_id === session.session_id)!;
+      const { session_id, type, mentor_name, start, duration_min, status } = source;
+      expect(session).toEqual({
+        session_id, student_id, type, mentor_name, start, duration_min, status,
+        summary: source.summary_for_family || null,
+      });
+    }
+  }
+  expect(history()).toEqual([]);
+});
 
 async function sessions(student_id: string, status?: string) {
   return (await read("list_sessions", { student_id, status }, student_id)).sessions;
@@ -64,6 +86,8 @@ test.each(faqs)("FAQ $faq_id resolves to current accessible policy", async (faq)
 test.each([
   ["move my session", "F017"],
   ["rescheduling policy", "F017"],
+  ["How long before a mentor session can I reschedule?", "F017"],
+  ["How can I install the app?", "F008"],
   ["money back", "F018"],
   ["mentor session duration", "F004"],
   ["How long do sessions last?", "F004"],
@@ -79,11 +103,18 @@ test.each([
   "What retention discount can a coach offer?",
   "What is the escalation SLA?",
   "weather tomorrow",
+  "Where can I download music?",
   "Who won the match?",
   "session",
   "renewal discount for siblings",
 ])("no fallback for %s", async (query) => {
-  for (const caller of ["P007", "ST008"]) await call("search_faqs", { query }, caller).expect(404);
+  for (const caller of ["P007", "ST008"]) {
+    const { body } = await call("search_faqs", { query }, caller).expect(404);
+    expect(body).toEqual({
+      ok: false,
+      error: { code: "not_found", message: "No accessible FAQ answers that question." },
+    });
+  }
 });
 test("ambiguous topics require clarification", async () => {
   expect((await call("search_faqs", { query: "refund and reschedule" }).expect(400)).body.error.code).toBe(

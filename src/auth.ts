@@ -13,7 +13,8 @@ export class ToolError extends Error {
 export const envelope = z.strictObject({
   role: z.enum(["teen", "parent", "coach"]),
   caller_id: z.string().trim().min(1),
-  args: z.record(z.string(), z.unknown()),
+  // Let the strict tool schema see every key, including "__proto__".
+  args: z.nonoptional(z.unknown()),
 });
 export type Identity = Omit<z.infer<typeof envelope>, "args">;
 
