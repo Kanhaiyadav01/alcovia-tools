@@ -91,11 +91,12 @@ export class State {
     const original = Date.parse(old_datetime);
     if (access.student(student_id).status !== "active") invalid("Student is not active.");
     if (session.status !== "scheduled" || original <= now) invalid("Only future scheduled sessions can move.");
-    if (z.iso.datetime({local: true}).safeParse(new_datetime).success && !new_datetime.endsWith("Z")) {
+    const iso = new_datetime.replace(/(T\d\d:\d\d)(?=Z|[+-]|$)/, "$1:00");
+    if (z.iso.datetime({local: true}).safeParse(iso).success && !iso.endsWith("Z")) {
       throw new ToolError("needs_clarification", "Specify a UTC offset or Z.");
     }
-    const start = Date.parse(new_datetime);
-    if (!z.iso.datetime({offset: true}).safeParse(new_datetime).success ||
+    const start = Date.parse(iso);
+    if (!z.iso.datetime({offset: true}).safeParse(iso).success ||
         !Number.isFinite(start) || /\.\d{4}/.test(new_datetime)) {
       invalid("Use an ISO datetime with offset and at most millisecond precision.");
     }

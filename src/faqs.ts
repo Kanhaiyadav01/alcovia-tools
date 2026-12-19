@@ -7,7 +7,7 @@ const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").tri
 
 // Match distinctive concepts only. Common words like "session" alone are ambiguous.
 const topics: Record<string, RegExp> = {
-  general: /\balcovia (programme?|overview)\b|^what is alcovia$|^programme?$/,
+  general: /^(what is (the )?)?(alcovia )?(program(me)?|overview)$|^what is alcovia$/,
   reschedule: /\breschedul\w*|\brebook\w*|\b(move|shift|postpone|change)\b.*\b(session|appointment|booking|time|slot|date)s?\b|\bsessions?\b.*\b(move|shift|postpone|change|notice)\b/,
   refund: /\brefund\w*|\bmoney back\b/,
   duration: /\b(duration|length|how long|minutes)\b.*\b(mentor|session|check in)s?\b|\b(mentor|session|check in)s?\b.*\b(duration|length|last|minutes|long)\b/,
@@ -16,13 +16,13 @@ const topics: Record<string, RegExp> = {
   report: /\b(progress reports?|parent reports?|monthly reports?)\b/,
   download: /\b(download|install|app link)\b/,
   workshop: /\bworkshops?\b/,
-  mentor: /\b(change|switch|replace|different|new)\b.*\bmentors?\b|\bmentor (change|switch)\b/,
+  mentor: /\b(change|switch|replace|different|new)\b.*\bmentors?\b(?! (session|appointment|time|slot))|\bmentor (change|switch)\b/,
   pause: /\b(pause\w*|put on hold|freeze)\b/,
   roadmap: /\broadmaps?\b/,
-  tracking: /\b(track\w*|monitor\w*|log\w*)\b.*\bprogress\b|\bprogress (track\w*|monitor\w*|log\w*)\b/,
-  payment: /\b(pay|payments?|upi|instal+ments?|cards?)\b/,
+  tracking: /\b(track\w*|monitor\w*|log\w*)\b.*\bprogress\b|\bprogress (is )?(track\w*|monitor\w*|log\w*)\b/,
+  payment: /\b(pay|payments?|upi|instal+ments?|credit cards?|debit cards?)\b/,
   sibling: /\b(siblings?|second child)\b/,
-  winter: /\b(winter|holiday|christmas|new year)\b/,
+  winter: /\b(winter|holiday|christmas|new year) (break|holidays?|sessions?|schedule|closure)\b|\b(sessions?|break) .*?(winter|holiday|christmas|new year)\b|^holidays?$/,
   privacy: /\b(privacy|data protection|student data|data privacy|personal data)\b/,
   retention: /\b(retention|renewal)\b/,
   escalation: /\b(escalat\w*|sla)\b/,
@@ -46,7 +46,10 @@ export function search(db: Store, query: string, coach: boolean) {
   }
   const q = normalize(query);
   const exact = latest.get(q);
-  const intent = matches(q);
+  const intent = matches(q.replace(/\bmentor sessions?\b/g, "session"));
+  if (!coach && (intent.includes("retention") || intent.includes("escalation"))) {
+    throw new ToolError("not_found", "No accessible FAQ answers that question.");
+  }
   const results = exact ? [exact] : [...latest.values()].filter(faq =>
     intent.some(key => topics[key].test(normalize(faq.question)))
   );

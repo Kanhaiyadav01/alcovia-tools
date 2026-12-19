@@ -5,10 +5,13 @@
   "scripts": {
     "start": "tsx src/server.ts",
     "typecheck": "tsc --noEmit",
-    "build": "tsc --outDir dist",
-    "test": "vitest run"
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run --dir tests --pool=threads"
   },
-  "dependencies": { "express": "^5.1.0", "zod": "^4.1.0" },
+  "dependencies": {
+    "express": "^5.1.0",
+    "zod": "^4.1.0"
+  },
   "devDependencies": {
     "@types/express": "^5",
     "@types/node": "^24",
